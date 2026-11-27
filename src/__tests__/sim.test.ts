@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCore, shiftGear, stepSim, GEAR_TOP_KMH } from '../sim/engine';
-import { computeLeds } from '../sim/leds';
-import { TRACK } from '../sim/track';
+import { computeLeds } from '../dash/leds';
+import { TRACK } from '../config/track';
 import { THEMES } from '../config/themes';
 
 const cfg = { maxRpm: 12000, shiftRpm: 11200, pitLimitKmh: 40 };

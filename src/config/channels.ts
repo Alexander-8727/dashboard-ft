@@ -1,5 +1,5 @@
 import type { Units } from '../types';
-import type { Vehicle } from '../sim/engine';
+import type { ChannelKey } from '../data/types';
 import {
   BOOST_DECIMALS,
   BOOST_LABEL,
@@ -12,26 +12,10 @@ import {
   convertSpeed,
   convertTemp,
 } from '../utils/units';
-import { THRESHOLDS } from '../sim/warnings';
-import { H2_CAPACITY_KG, MAX_BOOST, MIN_BOOST } from '../sim/engine';
+import { THRESHOLDS } from '../dash/warnings';
+import { H2_CAPACITY_KG, MAX_BOOST, MIN_BOOST } from './vehicle';
 
-export type ChannelKey =
-  | 'rpm'
-  | 'speed'
-  | 'boost'
-  | 'turboRpm'
-  | 'coolant'
-  | 'oilTemp'
-  | 'oilPress'
-  | 'egt'
-  | 'iat'
-  | 'h2Rate'
-  | 'h2Mass'
-  | 'throttle'
-  | 'brake'
-  | 'load'
-  | 'latG'
-  | 'longG';
+export type { ChannelKey };
 
 export interface ChannelDef {
   key: ChannelKey;
@@ -106,4 +90,3 @@ export function formatChannel(key: ChannelKey, v: number, units: Units): Formatt
   }
 }
 
-export const channelValue = (v: Vehicle, key: ChannelKey) => v[key];

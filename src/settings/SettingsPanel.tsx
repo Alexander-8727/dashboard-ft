@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { useSettings } from '../store/settings';
-import { useSim } from '../store/sim';
+import { useSim, type Forced } from '../store/sim';
+import { useTelemetry } from '../data/telemetry';
 import { THEMES, COLOR_FIELDS } from '../config/themes';
 import { LAYOUTS, PARAMS } from '../config/params';
-import { WARNING_DEFS, type Forced } from '../sim/warnings';
+import { WARNING_DEFS } from '../dash/warnings';
 import { TONE_VAR } from '../config/safety';
 import { SHORTCUTS } from '../hooks/useKeyboard';
-import { useWarnings } from '../hooks/useDash';
-import { ShiftLeds } from '../components/ShiftLeds';
+import { ackAll, useWarnings } from '../dash/hooks';
+import { ShiftLeds } from '../dash/components/ShiftLeds';
+import { DisplaySection } from './DisplaySection';
 import { Btn, ColorInput, Field, Section, Segmented, Slider, Toggle } from './controls';
 import { GearButtons, ModeSwitch, Overrides, PedalSliders, SpeedSetter, TransportButtons } from '../app/SimControls';
 import type { LedMode, SizeConfig } from '../types';
@@ -15,6 +17,7 @@ import { convertSpeed, SPEED_LABEL } from '../utils/units';
 
 const SECTIONS = [
   ['sim', 'Simulation'],
+  ['display', 'Display & mounting'],
   ['layout', 'Layout & view'],
   ['theme', 'Theme & colours'],
   ['params', 'Parameters'],
@@ -32,7 +35,7 @@ function SimSection() {
   const togglePit = useSim((s) => s.togglePit);
   const clearOverrides = useSim((s) => s.clearOverrides);
   const nOverrides = useSim((s) => Object.keys(s.overrides).length);
-  const resetPeaks = useSim((s) => s.resetPeaks);
+  const resetPeaks = useTelemetry((s) => s.resetPeaks);
   const pitLimit = useSettings((s) => s.pitLimitKmh);
   const setPitLimit = useSettings((s) => s.setPitLimit);
   const unit = useSettings((s) => s.units.speed);
@@ -96,8 +99,8 @@ function LayoutSection() {
   const setView = useSettings((s) => s.setView);
   const brightness = useSettings((s) => s.brightness);
   const setBrightness = useSettings((s) => s.setBrightness);
-  const wheel = useSettings((s) => s.wheel);
-  const setWheel = useSettings((s) => s.setWheel);
+  const rpmStyle = useSettings((s) => s.rpmStyle);
+  const setRpmStyle = useSettings((s) => s.setRpmStyle);
   return (
     <Section id="layout" title="Layout & view">
       <div className="layout-cards">
@@ -114,21 +117,23 @@ function LayoutSection() {
           value={view}
           onChange={setView}
           options={[
-            { value: 'wheel', label: 'STEERING WHEEL' },
-            { value: 'screen', label: 'SCREEN ONLY' },
+            { value: 'screen', label: 'SCREEN PREVIEW' },
+            { value: 'wheel', label: 'ON-WHEEL PREVIEW' },
           ]}
         />
       </Field>
       <Field label="Screen brightness">
         <Slider value={brightness} min={0.3} max={1} step={0.05} onChange={setBrightness} format={(v) => `${Math.round(v * 100)}%`} />
       </Field>
-      <Field label="Wheel elements" hint="Steering-wheel view">
-        <div className="toggles">
-          <Toggle checked={wheel.leds} onChange={(v) => setWheel({ leds: v })} label="Shift LEDs" />
-          <Toggle checked={wheel.buttons} onChange={(v) => setWheel({ buttons: v })} label="Buttons" />
-          <Toggle checked={wheel.rotaries} onChange={(v) => setWheel({ rotaries: v })} label="Rotaries" />
-          <Toggle checked={wheel.paddles} onChange={(v) => setWheel({ paddles: v })} label="Paddles" />
-        </div>
+      <Field label="RPM style" hint="Bar suits the wide opening best">
+        <Segmented
+          value={rpmStyle}
+          onChange={setRpmStyle}
+          options={[
+            { value: 'bar', label: 'BAR' },
+            { value: 'arc', label: 'ARC' },
+          ]}
+        />
       </Field>
     </Section>
   );
@@ -334,7 +339,6 @@ function WarningsSection() {
   const faults = useSim((s) => s.faults);
   const setFault = useSim((s) => s.setFault);
   const clearFaults = useSim((s) => s.clearFaults);
-  const ackAll = useSim((s) => s.ackAll);
   const active = useWarnings();
   return (
     <Section
@@ -370,7 +374,7 @@ function WarningsSection() {
                 value={faults[w.id]}
                 onChange={(f) => setFault(w.id, f)}
                 options={[
-                  { value: 'none', label: w.source === 'value' ? 'AUTO' : 'OFF' },
+                  { value: 'none', label: w.source === 'value' && w.id !== 'generic' ? 'AUTO' : 'OFF' },
                   { value: 'warning', label: 'WARN' },
                   { value: 'critical', label: 'CRIT' },
                 ]}
@@ -505,6 +509,7 @@ export function SettingsPanel() {
       </nav>
       <div className="set-scroll">
         <SimSection />
+        <DisplaySection />
         <LayoutSection />
         <ThemeSection />
         <ParamsSection />

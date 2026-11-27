@@ -9,7 +9,7 @@ import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/jetbrains-mono/700.css';
 import './styles/app.css';
 import './styles/screen.css';
-import './styles/wheel.css';
+import './styles/preview.css';
 import './styles/settings.css';
 import App from './app/App';
 

@@ -1,21 +1,10 @@
 import type { CSSProperties } from 'react';
-import { useVis } from '../hooks/useDash';
+import { useVis } from './hooks';
 import { useSettings } from '../store/settings';
-import { ShiftLeds } from '../components/ShiftLeds';
-import { RpmArc, RpmBar } from '../components/Rpm';
-import {
-  BoostBlock,
-  DeltaBlock,
-  Gear,
-  H2Estimate,
-  LapCounter,
-  LapMeta,
-  LapTimeBlock,
-  Readout,
-  SpeedBlock,
-  StatusList,
-} from '../components/Blocks';
-import { SafetyStrip, WarningBar } from '../components/Alerts';
+import { ShiftLeds } from './components/ShiftLeds';
+import { RpmArc, RpmBar, RpmNumber } from './components/Rpm';
+import { BoostBlock, DeltaBlock, Gear, H2Estimate, LapCounter, LapMeta, LapTimeBlock, Readout, SpeedBlock, StatusList } from './components/Blocks';
+import { SafetyStrip, WarningBar } from './components/Alerts';
 import type { ChannelKey } from '../config/channels';
 import type { LayoutId, ParamKey } from '../types';
 
@@ -24,12 +13,12 @@ function useSizeVars(): CSSProperties {
   return { '--s-gear': s.gear, '--s-speed': s.speed, '--s-rpm': s.rpm, '--s-lap': s.lap } as CSSProperties;
 }
 
-function EngineStrip({ keys }: { keys: (ChannelKey & ParamKey)[] }) {
+function EngineCells({ keys }: { keys: (ChannelKey & ParamKey)[] }) {
   const vis = useVis();
   const shown = keys.filter((k) => vis[k]);
   if (!shown.length) return null;
   return (
-    <div className="engine-strip">
+    <div className="engine-cells">
       {shown.map((k) => (
         <Readout key={k} k={k} variant="cell" />
       ))}
@@ -37,96 +26,95 @@ function EngineStrip({ keys }: { keys: (ChannelKey & ParamKey)[] }) {
   );
 }
 
-/* ---------- RACE ---------- */
+/* RACE — the primary driving layout. */
 function RaceLayout() {
   const vis = useVis();
-  const anyRight = vis.lapTime || vis.delta || vis.lastLap || vis.bestLap || vis.lapCount;
+  const arc = useSettings((s) => s.rpmStyle) === 'arc';
   return (
     <div className="lay lay-race" style={useSizeVars()}>
       {vis.shiftLeds && <ShiftLeds variant="screen" />}
-      <div className="race-main">
-        <div className="race-col race-left">
+      {vis.rpm && !arc && <RpmBar />}
+      <div className="main3">
+        <div className="col col-left">
           {vis.speed && <SpeedBlock />}
           {vis.boost && <BoostBlock />}
-          {vis.turbo && <Readout k="turboRpm" variant="row" label="TURBO" />}
+          {vis.turbo && <Readout k="turboRpm" variant="cell" label="TURBO" />}
         </div>
-        <div className="race-center">
-          {vis.rpm ? (
-            <RpmArc>{vis.gear && <Gear />}</RpmArc>
-          ) : (
-            vis.gear && (
-              <div className="gear-solo">
-                <Gear />
-              </div>
-            )
-          )}
-        </div>
-        <div className="race-col race-right">
+        <div className="col-center">{arc && vis.rpm ? <RpmArc>{vis.gear && <Gear />}</RpmArc> : vis.gear && <Gear />}</div>
+        <div className="col col-right">
           {vis.lapTime && <LapTimeBlock />}
           {vis.delta && <DeltaBlock />}
-          {anyRight && <LapMeta show={{ last: vis.lastLap, best: vis.bestLap, count: vis.lapCount }} />}
+          {vis.bestLap && <LapMeta show={{ last: false, best: true, count: false }} />}
         </div>
       </div>
-      <EngineStrip keys={['coolant', 'oilTemp', 'oilPress', 'egt', 'iat']} />
       <div className="foot">
-        {vis.warnings && <WarningBar />}
+        {vis.warnings ? (
+          <WarningBar>
+            <EngineCells keys={['coolant', 'oilPress', 'egt', 'oilTemp']} />
+          </WarningBar>
+        ) : (
+          <EngineCells keys={['coolant', 'oilPress', 'egt', 'oilTemp']} />
+        )}
         {vis.safety && <SafetyStrip />}
       </div>
     </div>
   );
 }
 
-/* ---------- MINIMAL ---------- */
+/* MINIMAL — RPM, LEDs, gear, speed; critical warnings only. */
 function MinimalLayout() {
   const vis = useVis();
   return (
     <div className="lay lay-minimal" style={useSizeVars()}>
       {vis.shiftLeds && <ShiftLeds variant="screen" />}
-      {vis.rpm && <RpmBar segments={40} />}
-      <div className="min-main">
-        <div className="min-side">{vis.speed && <SpeedBlock />}</div>
-        <div className="min-gear">{vis.gear && <Gear />}</div>
-        <div className="min-side" />
+      {vis.rpm && <RpmBar showNumber={false} />}
+      <div className="main3">
+        <div className="col col-left">{vis.speed && <SpeedBlock />}</div>
+        <div className="col-center">{vis.gear && <Gear />}</div>
+        <div className="col col-right">{vis.rpm && <RpmNumber />}</div>
       </div>
-      <div className="foot">{vis.warnings && <WarningBar criticalOnly />}</div>
+      <div className="foot foot-min">{vis.warnings && <WarningBar criticalOnly />}</div>
     </div>
   );
 }
 
-/* ---------- ENDURANCE ---------- */
+/* ENDURANCE — long sessions: laps, delta, temperatures, H₂. */
 function EnduranceLayout() {
   const vis = useVis();
   return (
     <div className="lay lay-endurance" style={useSizeVars()}>
       {vis.shiftLeds && <ShiftLeds variant="screen" />}
-      {vis.rpm && <RpmBar segments={56} />}
-      <div className="end-main">
-        <div className="end-col">
-          {vis.speed && <SpeedBlock compact />}
+      {vis.rpm && <RpmBar />}
+      <div className="main3">
+        <div className="col col-left">
+          {vis.speed && <SpeedBlock />}
           {vis.boost && <BoostBlock />}
           {vis.h2 && <H2Estimate />}
         </div>
-        <div className="end-center">
+        <div className="col-center end-center">
           {vis.gear && <Gear />}
           {vis.lapCount && <LapCounter />}
         </div>
-        <div className="end-col">
+        <div className="col col-right">
           {vis.lapTime && <LapTimeBlock />}
-          {vis.delta && <DeltaBlock big={false} />}
+          {vis.delta && <DeltaBlock bar={false} />}
           {(vis.lastLap || vis.bestLap) && <LapMeta show={{ last: vis.lastLap, best: vis.bestLap, count: false }} />}
         </div>
       </div>
-      <EngineStrip keys={['coolant', 'oilTemp', 'oilPress', 'egt', 'iat']} />
       <div className="foot">
-        {vis.warnings && <WarningBar />}
-        {vis.vehicleStatus && <StatusList show={{ ecu: false, sensors: false, can: false, vehicle: true }} />}
-        {vis.safety && <SafetyStrip />}
+        {vis.warnings ? (
+          <WarningBar>
+            <EngineCells keys={['coolant', 'oilTemp', 'oilPress', 'egt', 'iat']} />
+          </WarningBar>
+        ) : (
+          <EngineCells keys={['coolant', 'oilTemp', 'oilPress', 'egt', 'iat']} />
+        )}
       </div>
     </div>
   );
 }
 
-/* ---------- ENGINEERING ---------- */
+/* ENGINEERING — every channel plus link / data status. */
 function EngineeringLayout() {
   const vis = useVis();
   const tiles: { key: ChannelKey; show: boolean }[] = [
@@ -140,23 +128,18 @@ function EngineeringLayout() {
     { key: 'h2Rate', show: vis.h2 },
     { key: 'throttle', show: true },
     { key: 'load', show: true },
-    { key: 'latG', show: true },
   ];
   return (
     <div className="lay lay-eng" style={useSizeVars()}>
-      {vis.shiftLeds && <ShiftLeds variant="screen" />}
+      {vis.shiftLeds && <ShiftLeds variant="mini" />}
       <div className="eng-top">
-        {vis.gear && (
-          <div className="eng-gear">
-            <Gear />
-          </div>
-        )}
+        {vis.gear && <Gear />}
         <div className="eng-topmid">
-          {vis.rpm && <RpmBar segments={60} />}
-          <div className="eng-topline">
-            {vis.speed && <SpeedBlock compact />}
-            {vis.lapTime && <LapTimeBlock label="LAP" />}
-            {vis.delta && <DeltaBlock big={false} />}
+          {vis.rpm && <RpmBar />}
+          <div className="eng-line">
+            {vis.speed && <SpeedBlock />}
+            {vis.lapTime && <LapTimeBlock />}
+            {vis.delta && <DeltaBlock bar={false} />}
             {vis.lapCount && <LapCounter />}
           </div>
         </div>
@@ -169,15 +152,12 @@ function EngineeringLayout() {
           ))}
         {vis.h2 && <H2Estimate variant="tile" />}
       </div>
-      <div className="eng-foot">
-        <StatusList show={{ ecu: vis.ecu, sensors: vis.sensors, can: vis.can, vehicle: vis.vehicleStatus, validity: true }} />
+      <div className="foot">
+        <WarningBar>
+          <StatusList show={{ ecu: vis.ecu, sensors: vis.sensors, can: vis.can, vehicle: vis.vehicleStatus, validity: true }} />
+        </WarningBar>
         {vis.safety && <SafetyStrip />}
       </div>
-      {vis.warnings && (
-        <div className="foot">
-          <WarningBar />
-        </div>
-      )}
     </div>
   );
 }

@@ -12,8 +12,8 @@ import type {
   ThemeColors,
   Units,
   ViewMode,
-  WheelParts,
 } from '../types';
+import { DEFAULT_DISPLAY, type Corners, type DisplayConfig } from '../config/display';
 import type { SimConfig } from '../sim/engine';
 import { PARAMS } from '../config/params';
 import { clamp } from '../utils/format';
@@ -31,8 +31,9 @@ export interface SettingsData {
   shift: ShiftConfig;
   sizes: SizeConfig;
   brightness: number;
-  wheel: WheelParts;
   pitLimitKmh: number;
+  rpmStyle: 'bar' | 'arc';
+  display: DisplayConfig;
 }
 
 interface SettingsActions {
@@ -52,7 +53,10 @@ interface SettingsActions {
   setShift: (s: Partial<ShiftConfig>) => void;
   setSize: (k: keyof SizeConfig, v: number) => void;
   setBrightness: (b: number) => void;
-  setWheel: (w: Partial<WheelParts>) => void;
+  setRpmStyle: (s: 'bar' | 'arc') => void;
+  setDisplay: (d: Partial<Omit<DisplayConfig, 'screws'>>) => void;
+  setScrews: (s: Partial<DisplayConfig['screws']>) => void;
+  setCorners: (c: Corners | null) => void;
   setPitLimit: (kmh: number) => void;
   resetSettings: () => void;
 }
@@ -72,8 +76,9 @@ export const DEFAULT_SETTINGS: SettingsData = {
   shift: { mode: 'progressive', count: 15, startRpm: 8500, shiftRpm: 11200, flash: true, flashHz: 8 },
   sizes: { gear: 1, speed: 1, rpm: 1, lap: 1 },
   brightness: 1,
-  wheel: { leds: true, buttons: true, rotaries: true, paddles: true },
   pitLimitKmh: 40,
+  rpmStyle: 'bar',
+  display: DEFAULT_DISPLAY,
 };
 
 /** Keep RPM / shift settings mutually consistent. */
@@ -127,13 +132,26 @@ export const useSettings = create<SettingsData & SettingsActions>()(
       setShift: (sh) => set((s) => normalise(s.rpm, { ...s.shift, ...sh })),
       setSize: (k, v) => set((s) => ({ sizes: { ...s.sizes, [k]: clamp(v, 0.7, 1.3) } })),
       setBrightness: (b) => set({ brightness: clamp(b, 0.3, 1) }),
-      setWheel: (w) => set((s) => ({ wheel: { ...s.wheel, ...w } })),
+      setRpmStyle: (rpmStyle) => set({ rpmStyle }),
+      setDisplay: (d) =>
+        set((s) => {
+          const n = { ...s.display, ...d };
+          n.widthMm = clamp(n.widthMm, 60, 300);
+          n.heightMm = clamp(n.heightMm, 30, 160);
+          n.marginXmm = clamp(n.marginXmm, 0, 15);
+          n.marginYmm = clamp(n.marginYmm, 0, 15);
+          return { display: n };
+        }),
+      setScrews: (sc) => set((s) => ({ display: { ...s.display, screws: { ...s.display.screws, ...sc } } })),
+      setCorners: (corners) => set((s) => ({ display: { ...s.display, corners } })),
       setPitLimit: (kmh) => set({ pitLimitKmh: clamp(kmh, 20, 80) }),
-      resetSettings: () => set({ ...DEFAULT_SETTINGS, page: get().page }),
+      // keeps photo calibration: it describes the physical photo, not a preference
+      resetSettings: () => set({ ...DEFAULT_SETTINGS, page: get().page, display: { ...DEFAULT_DISPLAY, corners: get().display.corners } }),
     }),
     {
       name: 'h2t-dash-settings',
-      version: 1,
+      version: 2,
+      migrate: (p) => p as SettingsData,
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<SettingsData>;
         return {
@@ -145,7 +163,7 @@ export const useSettings = create<SettingsData & SettingsActions>()(
           rpm: { ...current.rpm, ...p.rpm },
           shift: { ...current.shift, ...p.shift },
           sizes: { ...current.sizes, ...p.sizes },
-          wheel: { ...current.wheel, ...p.wheel },
+          display: { ...current.display, ...p.display, screws: { ...current.display.screws, ...p.display?.screws } },
         };
       },
     },

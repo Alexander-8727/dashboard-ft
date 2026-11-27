@@ -1,20 +1,19 @@
 import type { ReactNode } from 'react';
-import { useSim } from '../store/sim';
-import { useSettings } from '../store/settings';
-import { useChannel, useDisplay, useSystemStatus, type SysStatus } from '../hooks/useDash';
-import { CHANNELS, type ChannelKey } from '../config/channels';
-import { fmtDelta, fmtLap } from '../utils/format';
-import { H2_CAPACITY_KG, MAX_BOOST, MIN_BOOST } from '../sim/engine';
-import { convertBoost, convertSpeed, SPEED_LABEL, BOOST_LABEL } from '../utils/units';
-import { TONE_VAR } from '../config/safety';
+import { useSettings } from '../../store/settings';
+import { useChannel, useFrame, useSystemStatus, useSignals, type SysStatus } from '../hooks';
+import { CHANNELS, type ChannelKey } from '../../config/channels';
+import { fmtDelta, fmtLap } from '../../utils/format';
+import { H2_CAPACITY_KG, MAX_BOOST, MIN_BOOST } from '../../config/vehicle';
+import { convertSpeed, SPEED_LABEL, BOOST_LABEL } from '../../utils/units';
+import { TONE_VAR } from '../../config/safety';
 
 const levelClass = (l: string) => (l === 'normal' ? '' : ` lvl-${l}`);
 
 export function Gear() {
-  const gear = useSim((s) => s.core.v.gear);
-  const rpm = useSim((s) => s.core.v.rpm);
+  const gear = useFrame((f) => f.signals.gear);
+  const rpm = useFrame((f) => f.signals.rpm);
+  const cut = useFrame((f) => f.signals.shiftCut);
   const shiftRpm = useSettings((s) => s.shift.shiftRpm);
-  const cut = useSim((s) => s.core.v.cut > 0);
   return (
     <div className={'gear' + (rpm >= shiftRpm && gear > 0 ? ' shift-now' : '') + (cut ? ' cutting' : '')}>
       {gear === 0 ? 'N' : gear}
@@ -22,62 +21,54 @@ export function Gear() {
   );
 }
 
-export function SpeedBlock({ compact }: { compact?: boolean }) {
-  const speed = useSim((s) => s.core.v.speed);
-  const unit = useSettings((s) => s.units.speed);
-  const pit = useSim((s) => s.pit);
+export function SpeedBlock() {
+  const s = useSignals();
+  const unit = useSettings((x) => x.units.speed);
   return (
-    <div className={'speed' + (compact ? ' compact' : '')}>
-      <span className="speed-num">{Math.round(convertSpeed(speed, unit))}</span>
+    <div className="speed">
+      <span className="speed-num">{Math.round(convertSpeed(s.speed, unit))}</span>
       <span className="speed-unit">
         {SPEED_LABEL[unit]}
-        {pit && <b className="pit-tag">PIT</b>}
+        {s.pitLimiter && <b className="pit-tag">PIT</b>}
       </span>
     </div>
   );
 }
 
-/** Vertical/horizontal boost bar with numeric value. */
-export function BoostBlock({ orientation = 'h' }: { orientation?: 'h' | 'v' }) {
+export function BoostBlock() {
   const ch = useChannel('boost');
   const unit = useSettings((s) => s.units.boost);
-  const lo = MIN_BOOST, hi = MAX_BOOST + 0.3;
+  const lo = MIN_BOOST,
+    hi = MAX_BOOST + 0.3;
   const p = Math.min(1, Math.max(0, (ch.value - lo) / (hi - lo)));
   const zero = (0 - lo) / (hi - lo);
   const target = (MAX_BOOST - lo) / (hi - lo);
   return (
-    <div className={`boost boost-${orientation}${ch.stale ? ' stale' : ''}`}>
-      <div className="blk-label">BOOST</div>
-      <div className="boost-val">
-        <span className="num">{ch.text}</span>
-        <span className="unit">{BOOST_LABEL[unit]}</span>
+    <div className={'boost' + (ch.stale ? ' stale' : '') + (ch.valid ? '' : ' invalid')}>
+      <div className="boost-head">
+        <span className="blk-label">BOOST</span>
+        <span className="boost-val">
+          <span className="num">{ch.text}</span>
+          <span className="unit">{BOOST_LABEL[unit]}</span>
+        </span>
       </div>
       <div className="boost-track">
         {ch.valid && (
           <div
             className={'boost-fill' + (ch.value < 0 ? ' neg' : '')}
-            style={
-              orientation === 'h'
-                ? { left: `${Math.min(p, zero) * 100}%`, width: `${Math.abs(p - zero) * 100}%` }
-                : { bottom: `${Math.min(p, zero) * 100}%`, height: `${Math.abs(p - zero) * 100}%` }
-            }
+            style={{ left: `${Math.min(p, zero) * 100}%`, width: `${Math.abs(p - zero) * 100}%` }}
           />
         )}
-        <i className="boost-zero" style={orientation === 'h' ? { left: `${zero * 100}%` } : { bottom: `${zero * 100}%` }} />
-        <i className="boost-target" style={orientation === 'h' ? { left: `${target * 100}%` } : { bottom: `${target * 100}%` }} />
-      </div>
-      <div className="boost-scale">
-        <span>{convertBoost(lo, unit).toFixed(unit === 'kpa' ? 0 : 1)}</span>
-        <span>0</span>
-        <span>{convertBoost(hi, unit).toFixed(unit === 'kpa' ? 0 : 1)}</span>
+        <i className="boost-zero" style={{ left: `${zero * 100}%` }} />
+        <i className="boost-target" style={{ left: `${target * 100}%` }} />
       </div>
     </div>
   );
 }
 
-export function LapTimeBlock({ label = 'LAP TIME' }: { label?: string }) {
-  const t = useSim((s) => s.core.lap.time);
-  const running = useSim((s) => s.running);
+export function LapTimeBlock({ label = 'LAP' }: { label?: string }) {
+  const t = useFrame((f) => f.timing.lapTime);
+  const running = useFrame((f) => f.link.running);
   return (
     <div className="laptime">
       <div className="blk-label">{label}</div>
@@ -86,27 +77,29 @@ export function LapTimeBlock({ label = 'LAP TIME' }: { label?: string }) {
   );
 }
 
-export function DeltaBlock({ big = true }: { big?: boolean }) {
-  const d = useSim((s) => s.core.delta);
+export function DeltaBlock({ bar = true }: { bar?: boolean }) {
+  const d = useFrame((f) => f.timing.delta);
   const cls = d == null ? '' : d < 0 ? ' faster' : ' slower';
   const p = d == null ? 0 : Math.max(-1, Math.min(1, d / 2));
   return (
-    <div className={'delta' + cls + (big ? ' big' : '')}>
-      <div className="blk-label">DELTA · BEST</div>
+    <div className={'delta' + cls}>
+      <div className="blk-label">DELTA</div>
       <div className="delta-num">{fmtDelta(d)}</div>
-      <div className="delta-bar">
-        <i className="delta-mid" />
-        {d != null && (
-          <span className="delta-fill" style={p < 0 ? { right: '50%', width: `${-p * 50}%` } : { left: '50%', width: `${p * 50}%` }} />
-        )}
-      </div>
+      {bar && (
+        <div className="delta-bar">
+          <i className="delta-mid" />
+          {d != null && (
+            <span className="delta-fill" style={p < 0 ? { right: '50%', width: `${-p * 50}%` } : { left: '50%', width: `${p * 50}%` }} />
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 export function LapMeta({ show }: { show: { last: boolean; best: boolean; count: boolean } }) {
-  const laps = useSim((s) => s.core.laps);
-  const best = useSim((s) => s.core.bestTime);
+  const laps = useFrame((f) => f.timing.laps);
+  const best = useFrame((f) => f.timing.bestTime);
   const last = laps.length ? laps[laps.length - 1].time : null;
   return (
     <div className="lapmeta">
@@ -118,11 +111,11 @@ export function LapMeta({ show }: { show: { last: boolean; best: boolean; count:
 }
 
 export function LapCounter() {
-  const n = useSim((s) => s.core.laps.length);
+  const n = useFrame((f) => f.timing.laps.length);
   return (
     <div className="lapcount">
-      <div className="blk-label">LAP</div>
-      <div className="lapcount-num">{String(n + 1).padStart(2, '0')}</div>
+      <span className="blk-label">LAP</span>
+      <span className="lapcount-num">{String(n + 1).padStart(2, '0')}</span>
     </div>
   );
 }
@@ -137,17 +130,7 @@ export function Kv({ k, v, cls = '' }: { k: string; v: ReactNode; cls?: string }
 }
 
 /** Generic channel readout. */
-export function Readout({
-  k,
-  variant = 'cell',
-  label,
-  bar,
-}: {
-  k: ChannelKey;
-  variant?: 'cell' | 'tile' | 'row';
-  label?: string;
-  bar?: boolean;
-}) {
+export function Readout({ k, variant = 'cell', label, bar }: { k: ChannelKey; variant?: 'cell' | 'tile'; label?: string; bar?: boolean }) {
   const ch = useChannel(k);
   const def = CHANNELS[k];
   const maxRpm = useSettings((s) => s.rpm.max);
@@ -155,10 +138,7 @@ export function Readout({
   const p = Math.min(1, Math.max(0, (ch.value - def.min) / (max - def.min)));
   const mark = (x?: number) => (x == null ? null : ((x - def.min) / (max - def.min)) * 100);
   return (
-    <div
-      className={`ro ro-${variant}${levelClass(ch.level)}${ch.valid ? '' : ' invalid'}${ch.stale ? ' stale' : ''}`}
-      title={def.label}
-    >
+    <div className={`ro ro-${variant}${levelClass(ch.level)}${ch.valid ? '' : ' invalid'}${ch.stale ? ' stale' : ''}`} title={def.label}>
       <span className="ro-label">{label ?? def.short}</span>
       <span className="ro-val">
         <span className="num">{ch.text}</span>
@@ -171,34 +151,28 @@ export function Readout({
           {def.crit != null && <i className="ro-mark crit" style={{ left: `${mark(def.crit)}%` }} />}
         </span>
       )}
-      {ch.stale && <span className="ro-stale">STALE</span>}
     </div>
   );
 }
 
 export function H2Estimate({ variant = 'cell' }: { variant?: 'cell' | 'tile' }) {
   const mass = useChannel('h2Mass');
-  const rate = useChannel('h2Rate');
-  const laps = useSim((s) => s.core.laps);
-  const v = useDisplay();
+  const laps = useFrame((f) => f.timing.laps);
   const recent = laps.slice(-3);
   const perLap = recent.length ? recent.reduce((a, l) => a + l.h2Used, 0) / recent.length : null;
-  const lapsLeft = perLap && perLap > 0 ? Math.floor((v.h2Mass * 1000) / perLap) : null;
-  const pct = v.h2Mass / H2_CAPACITY_KG;
+  const lapsLeft = perLap && perLap > 0 ? Math.floor((mass.value * 1000) / perLap) : null;
+  const pct = mass.value / H2_CAPACITY_KG;
   const level = pct < 0.1 ? ' lvl-critical' : pct < 0.2 ? ' lvl-warning' : '';
   return (
-    <div className={`h2 h2-${variant}${level}${mass.valid ? '' : ' invalid'}`}>
+    <div className={`ro h2 ro-${variant}${level}${mass.valid ? '' : ' invalid'}${mass.stale ? ' stale' : ''}`}>
       <span className="ro-label">
-        H₂ EST <em className="sim-tag">SIM</em>
+        H₂ EST<em className="sim-tag">SIM</em>
       </span>
       <span className="ro-val">
         <span className="num">{mass.text}</span>
-        <span className="unit">%</span>
+        <span className="unit">% {mass.valid && lapsLeft != null ? `· ${lapsLeft} LAPS` : ''}</span>
       </span>
-      <span className="ro-bar">{mass.valid && <span className="ro-bar-fill" style={{ width: `${pct * 100}%` }} />}</span>
-      <span className="h2-sub">
-        {rate.text} g/s · {mass.valid && lapsLeft != null ? `~${lapsLeft} laps` : '-- laps'}
-      </span>
+      {variant === 'tile' && <span className="ro-bar">{mass.valid && <span className="ro-bar-fill" style={{ width: `${pct * 100}%` }} />}</span>}
     </div>
   );
 }
@@ -218,9 +192,9 @@ export function StatusList({ show }: { show: { ecu: boolean; sensors: boolean; c
   const st = useSystemStatus();
   return (
     <div className="status-list">
-      {show.vehicle && <StatusCell k="VEHICLE" s={st.vehicle} />}
+      {show.vehicle && <StatusCell k="VEH" s={st.vehicle} />}
       {show.ecu && <StatusCell k="ECU" s={st.ecu} />}
-      {show.sensors && <StatusCell k="SENSORS" s={st.sensors} />}
+      {show.sensors && <StatusCell k="SENS" s={st.sensors} />}
       {show.can && <StatusCell k="CAN" s={st.can} />}
       {show.validity && <StatusCell k="DATA" s={st.validity} />}
     </div>

@@ -3,16 +3,10 @@
  * dashboard demo. Pure functions: the store owns state, this module computes
  * the next state.
  */
-import { TRACK, trackIndex } from './track';
+import { TRACK, trackIndex } from '../config/track';
+import { AMBIENT_C, GEAR_TOP_KMH, H2_CAPACITY_KG, IDLE_RPM, MAX_BOOST, MAX_GEAR, MIN_BOOST } from '../config/vehicle';
 
-export const IDLE_RPM = 2200;
-/** Speed (km/h) reached at max RPM in each gear; index 0 = neutral. */
-export const GEAR_TOP_KMH = [0, 52, 72, 90, 106, 120, 132];
-export const MAX_GEAR = 6;
-export const MAX_BOOST = 1.5; // bar (gauge)
-export const MIN_BOOST = -0.55; // bar (gauge), closed-throttle vacuum
-export const H2_CAPACITY_KG = 2.0;
-export const AMBIENT_C = 24;
+export { GEAR_TOP_KMH, MAX_GEAR, MAX_BOOST, MIN_BOOST, H2_CAPACITY_KG, IDLE_RPM };
 export const TRACE_STEP = 10; // m between delta reference points
 
 export interface Vehicle {

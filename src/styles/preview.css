@@ -1,0 +1,117 @@
+.wheel-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stage-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.stage-caption {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--app-muted);
+}
+.stage-status {
+  flex: none;
+  font-size: 13px;
+  color: var(--app-text);
+  background: var(--app-panel);
+  border-left: 3px solid var(--app-accent);
+  padding: 6px 10px;
+}
+.stage-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.stage-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--app-muted);
+  background: rgba(10, 11, 13, 0.85);
+  border: 1px dashed var(--app-line-2);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.photo-box {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+}
+.photo-box img {
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+.photo-screen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.photo-box.calibrating .photo-screen {
+  opacity: 0.55;
+}
+.photo-cal {
+  position: absolute;
+  inset: 0;
+}
+.cal-quad {
+  fill: none;
+  stroke: #00e1ff;
+  stroke-width: 2;
+  stroke-dasharray: 8 5;
+  vector-effect: non-scaling-stroke;
+}
+.cal-handle {
+  fill: rgba(0, 225, 255, 0.25);
+  stroke: #00e1ff;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+  cursor: grab;
+}
+.cal-handle.on {
+  cursor: grabbing;
+  fill: rgba(0, 225, 255, 0.5);
+}
+.cal-label {
+  fill: #00e1ff;
+  font-family: var(--f-ui);
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.schematic {
+  position: relative;
+}
+.schematic svg {
+  position: absolute;
+  inset: 0;
+}
+.schematic-screen {
+  position: absolute;
+}
+.dim line {
+  stroke: #6b717a;
+  stroke-width: 1.5;
+}
+.dim text {
+  fill: #9aa0a8;
+  font: 700 22px var(--f-ui);
+  letter-spacing: 0.06em;
+}

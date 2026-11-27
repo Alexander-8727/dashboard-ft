@@ -10,10 +10,14 @@ import {
   type SimCore,
   type Vehicle,
 } from '../sim/engine';
-import { evaluateWarnings, type Forced, type WarningId, WARNING_DEFS } from '../sim/warnings';
 import { DEFAULT_SAFETY, GENERIC_STATES, type SafetyIndicator } from '../config/safety';
-import type { Level } from '../types';
 import { getSimConfig } from './settings';
+
+/**
+ * Simulation controller state (the "fake vehicle"). Only the simulation
+ * source adapter and the control UI read this store — the dashboard reads
+ * frames from data/telemetry.
+ */
 
 export type OverrideKey = 'coolant' | 'oilTemp' | 'oilPress' | 'egt' | 'iat' | 'boost' | 'h2Mass';
 export const OVERRIDES: { key: OverrideKey; label: string; min: number; max: number; step: number; unit: string }[] = [
@@ -26,46 +30,32 @@ export const OVERRIDES: { key: OverrideKey; label: string; min: number; max: num
   { key: 'h2Mass', label: 'H₂ remaining', min: 0, max: 2, step: 0.01, unit: 'kg' },
 ];
 
-export type HistKey = 'rpm' | 'speed' | 'boost' | 'throttle' | 'brake' | 'coolant' | 'oilTemp' | 'oilPress' | 'egt' | 'iat' | 'latG';
-const HIST_KEYS: HistKey[] = ['rpm', 'speed', 'boost', 'throttle', 'brake', 'coolant', 'oilTemp', 'oilPress', 'egt', 'iat', 'latG'];
-export const HIST_LEN = 300;
-const HIST_DT = 0.1;
-
-export type PeakKey = 'rpm' | 'speed' | 'boost' | 'turboRpm' | 'coolant' | 'oilTemp' | 'oilPress' | 'egt' | 'iat' | 'h2Rate' | 'load';
-const PEAK_KEYS: PeakKey[] = ['rpm', 'speed', 'boost', 'turboRpm', 'coolant', 'oilTemp', 'oilPress', 'egt', 'iat', 'h2Rate', 'load'];
-type Peaks = Record<PeakKey, { min: number; max: number } | null>;
-
-const emptyHistory = () => Object.fromEntries(HIST_KEYS.map((k) => [k, [] as number[]])) as Record<HistKey, number[]>;
-const emptyPeaks = () => Object.fromEntries(PEAK_KEYS.map((k) => [k, null])) as Peaks;
-const noFaults = () => Object.fromEntries(WARNING_DEFS.map((w) => [w.id, 'none'])) as Record<WarningId, Forced>;
-
-export interface Toast {
-  id: number;
-  text: string;
-}
+/** Injectable demo faults. */
+export type FaultId = 'coolant' | 'oilPress' | 'egt' | 'ecu' | 'sensor' | 'can' | 'generic';
+export type Forced = 'none' | 'warning' | 'critical';
+export const FAULT_IDS: FaultId[] = ['coolant', 'oilPress', 'egt', 'ecu', 'sensor', 'can', 'generic'];
+const noFaults = () => Object.fromEntries(FAULT_IDS.map((id) => [id, 'none'])) as Record<FaultId, Forced>;
 
 interface SimState {
   running: boolean;
+  time: number;
   mode: 'auto' | 'manual';
   manual: { throttle: number; brake: number };
   pit: boolean;
   core: SimCore;
   overrides: Partial<Record<OverrideKey, number>>;
-  faults: Record<WarningId, Forced>;
-  acked: Partial<Record<WarningId, Level>>;
+  faults: Record<FaultId, Forced>;
+  /** Engine data snapshot held while a CAN timeout is injected. */
   frozen: Vehicle | null;
   safety: SafetyIndicator[];
-  history: Record<HistKey, number[]>;
-  histAcc: number;
-  peaks: Peaks;
-  toast: Toast | null;
 
   start: () => void;
   stop: () => void;
   toggle: () => void;
   reset: () => void;
   tick: (dt: number, cfg: SimConfig) => void;
-  shift: (dir: 1 | -1) => void;
+  /** Returns a reason string when the shift was refused. */
+  shift: (dir: 1 | -1) => string | undefined;
   neutral: () => void;
   setMode: (m: 'auto' | 'manual') => void;
   setManual: (m: Partial<{ throttle: number; brake: number }>) => void;
@@ -73,16 +63,13 @@ interface SimState {
   togglePit: () => void;
   setOverride: (k: OverrideKey, v: number | undefined) => void;
   clearOverrides: () => void;
-  setFault: (id: WarningId, f: Forced) => void;
+  setFault: (id: FaultId, f: Forced) => void;
   clearFaults: () => void;
-  ackAll: () => void;
-  resetPeaks: () => void;
   setSafetyIndex: (id: string, index: number) => void;
   setSafetyEnabled: (id: string, on: boolean) => void;
   addSafety: (label: string) => void;
   removeSafety: (id: string) => void;
   resetSafety: () => void;
-  notify: (text: string) => void;
 }
 
 function applyOverrides(v: Vehicle, o: Partial<Record<OverrideKey, number>>): Vehicle {
@@ -97,62 +84,35 @@ function applyOverrides(v: Vehicle, o: Partial<Record<OverrideKey, number>>): Ve
   return out;
 }
 
-function pushHistory(h: Record<HistKey, number[]>, v: Vehicle) {
-  const out = {} as Record<HistKey, number[]>;
-  for (const k of HIST_KEYS) {
-    const arr = h[k].length >= HIST_LEN ? h[k].slice(1) : h[k].slice();
-    arr.push(v[k]);
-    out[k] = arr;
-  }
-  return out;
-}
-
-function updatePeaks(p: Peaks, v: Vehicle): Peaks {
-  if (v.rpm < 500) return p;
-  const out = { ...p };
-  for (const k of PEAK_KEYS) {
-    const x = v[k];
-    const cur = out[k];
-    if (!cur) out[k] = { min: x, max: x };
-    else if (x < cur.min || x > cur.max) out[k] = { min: Math.min(cur.min, x), max: Math.max(cur.max, x) };
-  }
-  return out;
-}
-
-let toastId = 0;
-
 export const useSim = create<SimState>()(
   persist(
     (set, get) => ({
       running: false,
+      time: 0,
       mode: 'auto',
       manual: { throttle: 0, brake: 0 },
       pit: false,
       core: createCore(),
       overrides: {},
       faults: noFaults(),
-      acked: {},
       frozen: null,
       safety: DEFAULT_SAFETY,
-      history: emptyHistory(),
-      histAcc: 0,
-      peaks: emptyPeaks(),
-      toast: null,
 
       start: () => set({ running: true }),
       stop: () => set({ running: false }),
       toggle: () => set((s) => ({ running: !s.running })),
       reset: () =>
-        set((s) => ({
-          running: false,
-          core: { ...createCore(), v: applyOverrides(createCore().v, s.overrides) },
-          manual: { throttle: 0, brake: 0 },
-          pit: false,
-          history: emptyHistory(),
-          histAcc: 0,
-          peaks: emptyPeaks(),
-          frozen: s.frozen ? createCore().v : null,
-        })),
+        set((s) => {
+          const core = createCore();
+          return {
+            running: false,
+            time: 0,
+            core: { ...core, v: applyOverrides(core.v, s.overrides) },
+            manual: { throttle: 0, brake: 0 },
+            pit: false,
+            frozen: s.frozen ? core.v : null,
+          };
+        }),
 
       tick: (dt, cfg) =>
         set((s) => {
@@ -160,30 +120,13 @@ export const useSim = create<SimState>()(
           const input = { mode: s.mode, throttle: s.manual.throttle, brake: s.manual.brake, pit: s.pit };
           const core = stepSim(s.core, input, cfg, dt);
           core.v = applyOverrides(core.v, s.overrides);
-          let { history, histAcc, acked } = s;
-          histAcc += dt;
-          if (histAcc >= HIST_DT) {
-            histAcc %= HIST_DT;
-            history = pushHistory(history, core.v);
-          }
-          // re-arm acknowledged warnings once they clear
-          if (Object.keys(acked).length) {
-            const active = new Set(evaluateWarnings(core.v, s.faults, cfg.maxRpm).map((w) => w.def.id));
-            const next: typeof acked = {};
-            let changed = false;
-            for (const k of Object.keys(acked) as WarningId[]) {
-              if (active.has(k)) next[k] = acked[k];
-              else changed = true;
-            }
-            if (changed) acked = next;
-          }
-          return { core, history, histAcc, acked, peaks: updatePeaks(s.peaks, core.v) };
+          return { core, time: s.time + dt };
         }),
 
       shift: (dir) => {
         const r = shiftGear(get().core, dir, getSimConfig().maxRpm);
         if (r.ok) set({ core: r.core });
-        else if (r.reason === 'OVER-REV BLOCKED') get().notify('Downshift blocked · over-rev protection');
+        return r.ok ? undefined : r.reason;
       },
       neutral: () => set((s) => ({ core: selectNeutral(s.core) })),
       setMode: (mode) => set({ mode, manual: { throttle: 0, brake: 0 } }),
@@ -201,21 +144,11 @@ export const useSim = create<SimState>()(
       setFault: (id, f) =>
         set((s) => {
           const faults = { ...s.faults, [id]: f };
-          const acked = { ...s.acked };
-          delete acked[id];
           let frozen = s.frozen;
           if (id === 'can') frozen = f === 'none' ? null : (s.frozen ?? s.core.v);
-          return { faults, acked, frozen };
+          return { faults, frozen };
         }),
-      clearFaults: () => set({ faults: noFaults(), acked: {}, frozen: null }),
-      ackAll: () =>
-        set((s) => {
-          const ws = evaluateWarnings(s.core.v, s.faults, getSimConfig().maxRpm);
-          const acked = { ...s.acked };
-          for (const w of ws) acked[w.def.id] = w.level;
-          return { acked };
-        }),
-      resetPeaks: () => set({ peaks: emptyPeaks() }),
+      clearFaults: () => set({ faults: noFaults(), frozen: null }),
       setSafetyIndex: (id, index) =>
         set((s) => ({ safety: s.safety.map((x) => (x.id === id ? { ...x, index: index % x.states.length } : x)) })),
       setSafetyEnabled: (id, enabled) =>
@@ -237,13 +170,6 @@ export const useSim = create<SimState>()(
         })),
       removeSafety: (id) => set((s) => ({ safety: s.safety.filter((x) => x.id !== id) })),
       resetSafety: () => set({ safety: DEFAULT_SAFETY }),
-      notify: (text) => {
-        const id = ++toastId;
-        set({ toast: { id, text } });
-        setTimeout(() => {
-          if (get().toast?.id === id) set({ toast: null });
-        }, 2200);
-      },
     }),
     {
       name: 'h2t-dash-sim',

@@ -1,10 +1,15 @@
+import { useEffect, useState } from 'react';
 import { useSettings } from '../store/settings';
 import { useSim } from '../store/sim';
 import { useSimLoop } from '../hooks/useSimLoop';
 import { useKeyboard } from '../hooks/useKeyboard';
+import { connectSimSource } from '../sim/simSource';
 import { Scaler } from '../components/Scaler';
-import { SteeringWheel, WHEEL_H, WHEEL_W } from '../wheel/SteeringWheel';
-import { Screen, SCREEN_H, SCREEN_W, themeVars } from '../wheel/Screen';
+import { Screen, themeVars, useScreenSize } from '../dash/Screen';
+import { PhotoPreview } from '../preview/PhotoPreview';
+import { Schematic } from '../preview/Schematic';
+import { usePhoto } from '../preview/photo';
+import { PhotoButton } from '../preview/PhotoButton';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ControlDock } from './SimControls';
 import { Segmented } from '../settings/controls';
@@ -47,8 +52,8 @@ function TopBar() {
           value={view}
           onChange={setView}
           options={[
-            { value: 'wheel', label: 'WHEEL', title: 'Full steering wheel view (V)' },
-            { value: 'screen', label: 'SCREEN', title: 'Dashboard screen only (V)' },
+            { value: 'screen', label: 'SCREEN', title: 'Dashboard screen preview (V)' },
+            { value: 'wheel', label: 'ON WHEEL', title: 'Steering wheel preview (V)' },
           ]}
         />
         <button className={'sim-pill' + (running ? ' on' : '')} onClick={toggle} title="Start / stop simulation (Space)">
@@ -60,16 +65,73 @@ function TopBar() {
   );
 }
 
+function WheelStage({ page }: { page: ScreenPage }) {
+  const photo = usePhoto();
+  const [source, setSource] = useState<'photo' | 'schematic'>('photo');
+  const [calibrating, setCalibrating] = useState(false);
+  const loadFile = usePhoto((s) => s.loadFile);
+  const usePhotoView = source === 'photo' && !!photo.src;
+  return (
+    <div
+      className="wheel-stage"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        const f = e.dataTransfer.files?.[0];
+        if (f) loadFile(f);
+      }}
+    >
+      <div className="stage-bar">
+        <Segmented
+          size="sm"
+          value={usePhotoView ? 'photo' : 'schematic'}
+          onChange={(v) => {
+            setSource(v);
+            if (v === 'schematic') setCalibrating(false);
+          }}
+          options={[
+            { value: 'photo', label: 'PHOTO', title: photo.src ? 'Photo overlay' : 'Load a photo first' },
+            { value: 'schematic', label: 'SCHEMATIC', title: 'To-scale mounting schematic' },
+          ]}
+        />
+        {usePhotoView && (
+          <button className={'btn btn-ghost' + (calibrating ? ' active' : '')} onClick={() => setCalibrating(!calibrating)}>
+            {calibrating ? '✓ Done calibrating' : '⌖ Calibrate opening'}
+          </button>
+        )}
+        <PhotoButton label={photo.src ? 'Replace photo…' : 'Load wheel photo…'} />
+        <span className="stage-caption">
+          {usePhotoView
+            ? calibrating
+              ? 'Drag TL / TR / BR / BL onto the corners of the display opening'
+              : 'PHOTO OVERLAY · APPROXIMATE, NOT CAD-ACCURATE'
+            : 'SCHEMATIC · TO SCALE FROM CONFIGURED mm · NOT THE WHEEL SHAPE'}
+        </span>
+      </div>
+      {photo.status && <div className="stage-status">{photo.status}</div>}
+      <div className="stage-body">
+        {usePhotoView ? (
+          <PhotoPreview page={page} calibrating={calibrating} />
+        ) : (
+          <>
+            <Schematic page={page} />
+            {!photo.src && source === 'photo' && <div className="stage-hint">No wheel photo loaded — drop a JPG/PNG here or use “Load wheel photo…”</div>}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Display({ page }: { page: ScreenPage }) {
   const view = useSettings((s) => s.view);
-  return view === 'wheel' ? (
-    <Scaler w={WHEEL_W} h={WHEEL_H}>
-      <SteeringWheel page={page} />
-    </Scaler>
-  ) : (
-    <Scaler w={SCREEN_W + 24} h={SCREEN_H + 24}>
+  const guides = useSettings((s) => s.display.guides);
+  const { w, h } = useScreenSize();
+  if (view === 'wheel') return <WheelStage page={page} />;
+  return (
+    <Scaler w={w + 24} h={h + 24}>
       <div className="bare-screen">
-        <Screen page={page} />
+        <Screen page={page} guides={guides} />
       </div>
     </Scaler>
   );
@@ -89,10 +151,12 @@ function luminance(hex: string) {
 export default function App() {
   useSimLoop();
   useKeyboard();
+  // Data source: the built-in simulation. A hardware adapter would be connected here instead.
+  useEffect(() => connectSimSource(), []);
+  useEffect(() => usePhoto.getState().init(), []);
   const page = useSettings((s) => s.page);
   const colors = useSettings((s) => s.colors);
   const screenPage: ScreenPage = page === 'settings' ? 'driver' : page;
-  // App chrome follows the theme accent, falling back when the primary is too dark/light for the dark UI.
   const accent = luminance(colors.primary) < 0.08 ? colors.accent : colors.primary;
   const style = {
     ...themeVars(colors),

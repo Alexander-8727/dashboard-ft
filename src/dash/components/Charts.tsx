@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { HIST_LEN } from '../store/sim';
-import { TRACK } from '../sim/track';
+import { HIST_LEN } from '../../data/telemetry';
+import { TRACK } from '../../config/track';
 
 interface Series {
   data: number[];

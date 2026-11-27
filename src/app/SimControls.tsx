@@ -4,6 +4,8 @@ import { Btn, Segmented, Slider, Toggle } from '../settings/controls';
 import { LAYOUTS } from '../config/params';
 import { GEAR_TOP_KMH, MAX_GEAR } from '../sim/engine';
 import { convertSpeed, SPEED_LABEL } from '../utils/units';
+import { ackAll } from '../dash/hooks';
+import { shift } from './actions';
 
 export function TransportButtons() {
   const running = useSim((s) => s.running);
@@ -27,7 +29,6 @@ export function TransportButtons() {
 
 export function GearButtons() {
   const gear = useSim((s) => s.core.v.gear);
-  const shift = useSim((s) => s.shift);
   const neutral = useSim((s) => s.neutral);
   return (
     <div className="btn-row">
@@ -131,7 +132,6 @@ export function ControlDock() {
   const page = useSettings((s) => s.page);
   const pit = useSim((s) => s.pit);
   const togglePit = useSim((s) => s.togglePit);
-  const ackAll = useSim((s) => s.ackAll);
   return (
     <div className="dock">
       <div className="dock-group">

@@ -94,10 +94,3 @@ export interface SizeConfig {
   rpm: number;
   lap: number;
 }
-
-export interface WheelParts {
-  leds: boolean;
-  buttons: boolean;
-  rotaries: boolean;
-  paddles: boolean;
-}

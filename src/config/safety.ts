@@ -1,23 +1,11 @@
 import type { Tone } from '../types';
-
-export interface SafetyState {
-  label: string;
-  tone: Tone;
-}
+import type { SafetyIndicator, SafetyState } from '../data/types';
 
 /**
- * A SIMULATED demonstration status indicator. The prototype does not read,
- * verify or monitor any real safety signal.
+ * Default SIMULATED demonstration status indicators. The prototype does not
+ * read, verify or monitor any real safety signal.
  */
-export interface SafetyIndicator {
-  id: string;
-  label: string;
-  description: string;
-  states: SafetyState[];
-  index: number;
-  enabled: boolean;
-  custom?: boolean;
-}
+export type { SafetyIndicator, SafetyState };
 
 export const GENERIC_STATES: SafetyState[] = [
   { label: 'OK', tone: 'ok' },

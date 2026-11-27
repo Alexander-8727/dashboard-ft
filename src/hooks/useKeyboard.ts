@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { useSim } from '../store/sim';
 import { useSettings } from '../store/settings';
+import { ackAll } from '../dash/hooks';
+import { shift } from '../app/actions';
 
 export const SHORTCUTS: [string, string][] = [
   ['Space', 'Start / stop simulation'],
@@ -33,11 +35,11 @@ export function useKeyboard() {
           break;
         case 'ArrowUp':
           e.preventDefault();
-          sim.shift(1);
+          shift(1);
           break;
         case 'ArrowDown':
           e.preventDefault();
-          sim.shift(-1);
+          shift(-1);
           break;
         case 'KeyN':
           sim.neutral();
@@ -58,7 +60,7 @@ export function useKeyboard() {
           set.cycleTheme(1);
           break;
         case 'KeyA':
-          sim.ackAll();
+          ackAll();
           break;
         case 'KeyK':
           sim.togglePit();
